@@ -10,10 +10,8 @@ st.title("🏠 Soukromé nemovitosti")
 st.caption("Vyhledávač soukromé inzerce v okruhu 40 km od Strakonic")
 
 col1, col2 = st.columns(2)
-with col1:
-    kategorie = st.selectbox("Typ nemovitosti", ["Vše", "Byty", "Domy", "Pozemky"])
-with col2:
-    max_cena = st.number_input("Max. cena (Kč)", min_value=0, value=20000000, step=500000)
+kategorie = col1.selectbox("Typ nemovitosti", ["Vše", "Byty", "Domy", "Pozemky"])
+max_cena = col2.number_input("Max. cena (Kč)", min_value=0, value=20000000, step=500000)
 
 zdroje = st.multiselect(
     "Prohledávané portály",
@@ -198,4 +196,3 @@ if st.button("🔍 Prohledat všechny portály", use_container_width=True, type=
 st.divider()
 st.subheader("🔗 Přímé odkazy s přednastaveným filtrem (Strakonice + 40 km)")
 c1, c2 = st.columns(2)
-with c1:
