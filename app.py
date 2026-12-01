@@ -53,64 +53,73 @@ def najdi_kontakty(text):
 # 1. PROHLEDÁVÁNÍ INDEXU (Obchází blokaci Bazoše i SBazaru ze zahraničních serverů)
 def stahni_pres_vyhledavac(kat):
     vysledky = []
-    kat_dotaz = ""
+    slovo = "prodej nemovitosti"
     if kat == "Byty":
-        kat_dotaz = "byt "
+        slovo = "prodej bytu"
     elif kat == "Domy":
-        kat_dotaz = "dům OR dum "
+        slovo = "prodej domu"
     elif kat == "Pozemky":
-        kat_dotaz = "pozemek "
+        slovo = "prodej pozemku"
 
-    dotazy = [
-        "site:reality.bazos.cz/inzerat " + kat_dotaz + "prodej (Strakonice OR Volyně OR Blatná OR Vodňany OR Horažďovice OR Písek)",
-        "site:sbazar.cz " + kat_dotaz + "prodej (Strakonice OR Volyně OR Blatná OR Vodňany OR Horažďovice)",
-        "site:bezrealitky.cz/nemovitosti-byty-domy " + kat_dotaz + "(Strakonice OR Blatná OR Vodňany OR Písek)"
-    ]
+    mesta = ["Strakonice", "Volyně", "Blatná", "Vodňany", "Horažďovice", "Písek", "Vimperk"]
+    portaly = ["reality.bazos.cz", "sbazar.cz", "bezrealitky.cz"]
 
     try:
-        for q in dotazy:
-            resp = requests.get("https://bing.com", params={"q": q, "format": "rss", "count": "20"}, headers=HEADERS, timeout=12)
-            if resp.status_code != 200:
-                continue
-            try:
-                root = ET.fromstring(resp.content)
-                for item in root.findall('.//item'):
-                    nadpis = item.find('title').text if item.find('title') is not None else ""
-                    odkaz = item.find('link').text if item.find('link') is not None else ""
-                    popis = item.find('description').text if item.find('description') is not None else ""
-                    cely_text = nadpis + " " + popis
+        for portal in portaly:
+            for mesto in mesta:
+                q = "site:" + portal + " " + slovo + " " + mesto
+                resp = requests.get(
+                    "https://bing.com",
+                    params={"q": q, "format": "rss", "count": "10", "cc": "CZ", "setlang": "cs"},
+                    headers=HEADERS,
+                    timeout=10
+                )
+                if resp.status_code != 200:
+                    continue
+                try:
+                    root = ET.fromstring(resp.content)
+                    for item in root.findall('.//item'):
+                        nadpis = item.find('title').text if item.find('title') is not None else ""
+                        odkaz = item.find('link').text if item.find('link') is not None else ""
+                        popis = item.find('description').text if item.find('description') is not None else ""
+                        cely_text = nadpis + " " + popis
 
-                    if je_realitka(cely_text):
-                        continue
-                    if "pronájem" in cely_text.lower() or "pronajmu" in cely_text.lower() or "koupím" in cely_text.lower():
-                        continue
+                        # Přísná kontrola, že odkaz je opravdu z vybraného českého portálu
+                        if portal not in odkaz:
+                            continue
+                        # Vyřazení obecných výpisů kategorií (chceme konkrétní inzeráty)
+                        if "bazos.cz" in odkaz and "/inzerat/" not in odkaz:
+                            continue
+                        if "sbazar.cz" in odkaz and "/inzerat/" not in odkaz:
+                            continue
+                        if "bezrealitky.cz" in odkaz and "/nemovitosti-byty-domy/" not in odkaz:
+                            continue
 
-                    zdroj_nazev = "Webový portál"
-                    if "bazos.cz" in odkaz:
-                        zdroj_nazev = "Bazoš.cz"
-                    elif "sbazar.cz" in odkaz:
-                        zdroj_nazev = "SBazar.cz"
-                    elif "bezrealitky.cz" in odkaz:
-                        zdroj_nazev = "Bezrealitky.cz"
+                        if je_realitka(cely_text) or not je_v_okoli(cely_text):
+                            continue
+                        if "pronájem" in cely_text.lower() or "pronajmu" in cely_text.lower() or "koupím" in cely_text.lower():
+                            continue
 
-                    tel, em = najdi_kontakty(cely_text)
-                    # Kontrola duplicit podle odkazu
-                    if not any(v["odkaz"] == odkaz for v in vysledky):
-                        vysledky.append({
-                            "zdroj": zdroj_nazev,
-                            "nadpis": nadpis,
-                            "cena": "Viz popis / detail inzerátu",
-                            "lokalita": "Okolí Strakonic (do 40 km)",
-                            "popis": popis,
-                            "odkaz": odkaz,
-                            "telefony": tel,
-                            "emaily": em
-                        })
-            except Exception:
-                continue
-        return vysledky, "Vyhledávač portálů OK (nalezeno " + str(len(vysledky)) + " nabídek)"
+                        zdroj_nazev = "Bazoš.cz" if "bazos" in odkaz else ("SBazar.cz" if "sbazar" in odkaz else "Bezrealitky.cz")
+                        tel, em = najdi_kontakty(cely_text)
+
+                        if not any(v["odkaz"] == odkaz for v in vysledky):
+                            vysledky.append({
+                                "zdroj": zdroj_nazev,
+                                "nadpis": nadpis,
+                                "cena": "Viz popis / detail inzerátu",
+                                "lokalita": mesto + " a okolí",
+                                "popis": popis,
+                                "odkaz": odkaz,
+                                "telefony": tel,
+                                "emaily": em
+                            })
+                except Exception:
+                    continue
+        return vysledky, "Vyhledávač portálů OK (nalezeno " + str(len(vysledky)) + " reálných inzerátů)"
     except Exception as e:
         return [], "Vyhledávač chyba: " + str(e)
+
 
 # 2. ANNONCE.CZ (Jihočeský i Plzeňský kraj)
 def stahni_annonce(kat):
