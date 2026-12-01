@@ -1,28 +1,33 @@
 import streamlit as st
 import requests
 from bs4 import BeautifulSoup
-import xml.etree.ElementTree as ET
+import math
 import re
+import time
 
 st.set_page_config(page_title="Reality Strakonicko (Bez RK)", page_icon="🏠", layout="centered")
 
-st.title("🏠 Soukromé nemovitosti")
-st.caption("Vyhledávač soukromé inzerce v okruhu 40 km od Strakonic")
+st.title("🏠 Soukromé nemovitosti (PC verze)")
+st.caption("Přímí majitelé v okruhu 40 km od Strakonic – Bazoš, Sreality, SBazar, Annonce")
 
 col1, col2 = st.columns(2)
 kategorie = col1.selectbox("Typ nemovitosti", ["Vše", "Byty", "Domy", "Pozemky"])
 max_cena = col2.number_input("Max. cena (Kč)", min_value=0, value=20000000, step=500000)
 
 zdroje = st.multiselect(
-    "Prohledávané zdroje",
-    ["Vyhledávač inzerce (Bazoš, SBazar, Bezrealitky)", "Annonce.cz (Jihočeský + Plzeňský)", "Hyperinzerce.cz"],
-    default=["Vyhledávač inzerce (Bazoš, SBazar, Bezrealitky)", "Annonce.cz (Jihočeský + Plzeňský)", "Hyperinzerce.cz"]
+    "Prohledávané portály",
+    ["Bazoš.cz", "Sreality.cz", "SBazar.cz", "Annonce.cz"],
+    default=["Bazoš.cz", "Sreality.cz", "SBazar.cz", "Annonce.cz"]
 )
+
+STRAKONICE_LAT = 49.2614
+STRAKONICE_LON = 13.9024
 
 ZAKAZANA_SLOVA = [
     r"\brk\b", r"\brealitní\b", r"\brealitka\b", r"\bmakléř\b", r"\bprovize\b",
     r"\bzprostředkování\b", r"\bexkluzivně\b", r"re/max", r"remax", r"century 21",
-    r"m&m", r"\bsting\b", r"\bbidli\b", r"fincentrum", r"next reality", r"dumrealit"
+    r"m&m", r"\bsting\b", r"\bbidli\b", r"fincentrum", r"next reality", r"dumrealit",
+    r"s\.r\.o", r"a\.s\.", r"spol\."
 ]
 
 OKOLI_STRAKONIC = [
@@ -30,14 +35,22 @@ OKOLI_STRAKONIC = [
     "sedlice", "radomyšl", "katovice", "štěkeň", "čestice", "vacov",
     "stachy", "vimperk", "písek", "protivín", "mirotice", "čimelice",
     "lhenice", "netolice", "prachatice", "vlachovo březí", "husinec",
-    "sušice", "klatovy", "nepomuk", "kasejovice", "březnice", "rožmitál",
-    "386 01", "38601", "387 01", "388 01", "389 01", "341 01", "397 01"
+    "sušice", "klatovy", "nepomuk", "kasejovice", "březnice", "rožmitál"
 ]
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept-Language": "cs-CZ,cs;q=0.9"
 }
+
+def vzdalenost_km(lat, lon):
+    if not lat or not lon:
+        return 999
+    r = 6371.0
+    dlat = math.radians(lat - STRAKONICE_LAT)
+    dlon = math.radians(lon - STRAKONICE_LON)
+    a = math.sin(dlat / 2)**2 + math.cos(math.radians(STRAKONICE_LAT)) * math.cos(math.radians(lat)) * math.sin(dlon / 2)**2
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def je_realitka(text):
     return any(re.search(vzor, text.lower()) for vzor in ZAKAZANA_SLOVA)
@@ -50,78 +63,173 @@ def najdi_kontakty(text):
     emaily = list(set(re.findall(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text)))
     return telefony, emaily
 
-# 1. PROHLEDÁVÁNÍ INDEXU (Obchází blokaci Bazoše i SBazaru ze zahraničních serverů)
-def stahni_pres_vyhledavac(kat):
+# 1. BAZOŠ.CZ (Přímé čtení z české IP adresy)
+def stahni_bazos(kat, cena_do):
     vysledky = []
-    slovo = "prodej nemovitosti"
-    if kat == "Byty":
-        slovo = "prodej bytu"
-    elif kat == "Domy":
-        slovo = "prodej domu"
-    elif kat == "Pozemky":
-        slovo = "prodej pozemku"
-
-    mesta = ["Strakonice", "Volyně", "Blatná", "Vodňany", "Horažďovice", "Písek", "Vimperk"]
-    portaly = ["reality.bazos.cz", "sbazar.cz", "bezrealitky.cz"]
-
+    mapping = {"Vše": "", "Byty": "byt/", "Domy": "dum/", "Pozemky": "pozemek/"}
+    url = "https://bazos.cz" + mapping[kat]
+    params = {
+        "hledat": "",
+        "rubriky": "reality",
+        "hlokalita": "38601",
+        "humkreis": "40",
+        "cenado": str(cena_do),
+        "Submit": "Hledat"
+    }
     try:
-        for portal in portaly:
-            for mesto in mesta:
-                q = "site:" + portal + " " + slovo + " " + mesto
-                resp = requests.get(
-                    "https://bing.com",
-                    params={"q": q, "format": "rss", "count": "10", "cc": "CZ", "setlang": "cs"},
-                    headers=HEADERS,
-                    timeout=10
-                )
-                if resp.status_code != 200:
-                    continue
-                try:
-                    root = ET.fromstring(resp.content)
-                    for item in root.findall('.//item'):
-                        nadpis = item.find('title').text if item.find('title') is not None else ""
-                        odkaz = item.find('link').text if item.find('link') is not None else ""
-                        popis = item.find('description').text if item.find('description') is not None else ""
-                        cely_text = nadpis + " " + popis
+        resp = requests.get(url, params=params, headers=HEADERS, timeout=12)
+        soup = BeautifulSoup(resp.text, 'html.parser')
+        inzeraty = soup.find_all('div', class_='inzeraty')
+        for inz in inzeraty[:25]:
+            nadpis_tag = inz.find('h2', class_='nadpis')
+            if not nadpis_tag:
+                continue
+            nadpis = nadpis_tag.text.strip()
+            odkaz = "https://bazos.cz" + nadpis_tag.find('a')['href']
+            popis = inz.find('div', class_='popis').text.strip()
+            cena = inz.find('div', class_='inzeratycena').text.strip()
+            lokalita = inz.find('div', class_='inzeratylok').text.strip().replace("\n", " ")
 
-                        # Přísná kontrola, že odkaz je opravdu z vybraného českého portálu
-                        if portal not in odkaz:
-                            continue
-                        # Vyřazení obecných výpisů kategorií (chceme konkrétní inzeráty)
-                        if "bazos.cz" in odkaz and "/inzerat/" not in odkaz:
-                            continue
-                        if "sbazar.cz" in odkaz and "/inzerat/" not in odkaz:
-                            continue
-                        if "bezrealitky.cz" in odkaz and "/nemovitosti-byty-domy/" not in odkaz:
-                            continue
+            if je_realitka(nadpis + " " + popis):
+                continue
 
-                        if je_realitka(cely_text) or not je_v_okoli(cely_text):
-                            continue
-                        if "pronájem" in cely_text.lower() or "pronajmu" in cely_text.lower() or "koupím" in cely_text.lower():
-                            continue
+            plny_popis = popis
+            try:
+                det_resp = requests.get(odkaz, headers=HEADERS, timeout=6)
+                det_soup = BeautifulSoup(det_resp.text, 'html.parser')
+                plny_popis_div = det_soup.find('div', class_='popisdetail')
+                if plny_popis_div:
+                    plny_popis = plny_popis_div.text.strip()
+            except Exception:
+                pass
 
-                        zdroj_nazev = "Bazoš.cz" if "bazos" in odkaz else ("SBazar.cz" if "sbazar" in odkaz else "Bezrealitky.cz")
-                        tel, em = najdi_kontakty(cely_text)
+            if je_realitka(plny_popis):
+                continue
 
-                        if not any(v["odkaz"] == odkaz for v in vysledky):
-                            vysledky.append({
-                                "zdroj": zdroj_nazev,
-                                "nadpis": nadpis,
-                                "cena": "Viz popis / detail inzerátu",
-                                "lokalita": mesto + " a okolí",
-                                "popis": popis,
-                                "odkaz": odkaz,
-                                "telefony": tel,
-                                "emaily": em
-                            })
-                except Exception:
-                    continue
-        return vysledky, "Vyhledávač portálů OK (nalezeno " + str(len(vysledky)) + " reálných inzerátů)"
+            tel, em = najdi_kontakty(plny_popis)
+            vysledky.append({
+                "zdroj": "Bazoš.cz",
+                "nadpis": nadpis,
+                "cena": cena,
+                "lokalita": lokalita,
+                "popis": plny_popis,
+                "odkaz": odkaz,
+                "telefony": tel,
+                "emaily": em
+            })
+            time.sleep(0.15)
+        return vysledky, "Bazoš.cz OK (nalezeno " + str(len(vysledky)) + " soukromých)"
     except Exception as e:
-        return [], "Vyhledávač chyba: " + str(e)
+        return [], "Bazoš chyba: " + str(e)
 
+# 2. SREALITY.CZ API
+def stahni_sreality(kat, cena_do):
+    vysledky = []
+    kat_map = {"Vše": "", "Byty": "1", "Domy": "2", "Pozemky": "3"}
+    kraje = ["1", "2"]
+    try:
+        for kraj_id in kraje:
+            params = {
+                "category_type_cb": "1",
+                "locality_region_id": kraj_id,
+                "per_page": "60",
+                "czk_price_summary_order2": "0|" + str(cena_do)
+            }
+            if kat_map[kat]:
+                params["category_main_cb"] = kat_map[kat]
 
-# 2. ANNONCE.CZ (Jihočeský i Plzeňský kraj)
+            resp = requests.get("https://sreality.cz", params=params, headers=HEADERS, timeout=12)
+            if resp.status_code != 200:
+                continue
+
+            for inz in resp.json().get("_embedded", {}).get("estates", []):
+                gps = inz.get("gps", {})
+                km = vzdalenost_km(gps.get("lat"), gps.get("lon"))
+                if km > 40:
+                    continue
+
+                nazev = inz.get("name", "")
+                lokalita = inz.get("locality", "")
+                if je_realitka(nazev):
+                    continue
+
+                hash_id = str(inz.get("hash_id", ""))
+                det_resp = requests.get("https://sreality.cz/" + hash_id, headers=HEADERS, timeout=8)
+                if det_resp.status_code != 200:
+                    continue
+
+                detail = det_resp.json()
+                popis = detail.get("text", {}).get("value", "")
+                seller = detail.get("_embedded", {}).get("seller", {})
+                premise = seller.get("_embedded", {}).get("premise", {})
+                jmeno_prodejce = seller.get("user_name", "")
+
+                if premise or je_realitka(popis + " " + jmeno_prodejce):
+                    continue
+
+                telefony = []
+                for p in seller.get("phones", []):
+                    cislo = str(p.get("code", "+420")) + " " + str(p.get("number", ""))
+                    if cislo.strip():
+                        telefony.append(cislo.strip())
+
+                emaily = []
+                if seller.get("email"):
+                    emaily.append(seller.get("email"))
+
+                tel_text, em_text = najdi_kontakty(popis)
+                telefony = list(set(telefony + tel_text))
+                emaily = list(set(emaily + em_text))
+
+                cena_val = inz.get("price", 0)
+                cena_str = str(cena_val) + " Kč" if cena_val else "Info u majitele"
+                odkaz = "https://sreality.cz" + hash_id
+
+                vysledky.append({
+                    "zdroj": "Sreality.cz",
+                    "nadpis": nazev + " (" + str(round(km, 1)) + " km od ST)",
+                    "cena": cena_str,
+                    "lokalita": lokalita,
+                    "popis": popis,
+                    "odkaz": odkaz,
+                    "telefony": telefony,
+                    "emaily": emaily
+                })
+        return vysledky, "Sreality.cz OK (nalezeno " + str(len(vysledky)) + " od přímých majitelů)"
+    except Exception as e:
+        return [], "Sreality chyba: " + str(e)
+
+# 3. SBAZAR.CZ (Přímé čtení z české IP adresy)
+def stahni_sbazar(cena_do):
+    vysledky = []
+    try:
+        resp = requests.get("https://sbazar.cz", headers=HEADERS, timeout=10)
+        soup = BeautifulSoup(resp.text, 'html.parser')
+        for odkaz_tag in soup.find_all('a', href=True):
+            href = odkaz_tag['href']
+            text = odkaz_tag.text.strip()
+            if "/inzerat/" in href and len(text) > 15:
+                if je_realitka(text):
+                    continue
+                plny_odkaz = "https://sbazar.cz" + href if href.startswith("/") else href
+                if any(v["odkaz"] == plny_odkaz for v in vysledky):
+                    continue
+                tel, em = najdi_kontakty(text)
+                vysledky.append({
+                    "zdroj": "SBazar.cz",
+                    "nadpis": text[:90],
+                    "cena": "Viz detail inzerátu",
+                    "lokalita": "Strakonice a okolí",
+                    "popis": text,
+                    "odkaz": plny_odkaz,
+                    "telefony": tel,
+                    "emaily": em
+                })
+        return vysledky, "SBazar.cz OK (nalezeno " + str(len(vysledky)) + " nabídek)"
+    except Exception as e:
+        return [], "SBazar chyba: " + str(e)
+
+# 4. ANNONCE.CZ
 def stahni_annonce(kat):
     vysledky = []
     urls = {
@@ -130,118 +238,10 @@ def stahni_annonce(kat):
         "Domy": "https://annonce.cz",
         "Pozemky": "https://annonce.cz"
     }
-    kraje = ["jihocesky-kraj", "plzensky-kraj"]
     try:
-        for kraj in kraje:
-            resp = requests.get(urls[kat], params={"nabidka": "soukroma", "kraj": kraj}, headers=HEADERS, timeout=10)
-            soup = BeautifulSoup(resp.text, 'html.parser')
-            for box in soup.find_all('div', class_='box-inzerat')[:40]:
-                nadpis_tag = box.find('h2')
-                if not nadpis_tag or not nadpis_tag.find('a'):
-                    continue
-                nadpis = nadpis_tag.text.strip()
-                odkaz = "https://annonce.cz" + nadpis_tag.find('a')['href']
-                text_boxu = box.text.strip()
-                if not je_v_okoli(text_boxu) or je_realitka(text_boxu):
-                    continue
-                cena_tag = box.find('strong', class_='price')
-                cena = cena_tag.text.strip() if cena_tag else "Neuvedena"
-                tel, em = najdi_kontakty(text_boxu)
-                vysledky.append({
-                    "zdroj": "Annonce.cz",
-                    "nadpis": nadpis,
-                    "cena": cena,
-                    "lokalita": "Strakonicko (" + kraj + ")",
-                    "popis": text_boxu[:400] + "...",
-                    "odkaz": odkaz,
-                    "telefony": tel,
-                    "emaily": em
-                })
-        return vysledky, "Annonce OK (nalezeno " + str(len(vysledky)) + " v okolí)"
-    except Exception as e:
-        return [], "Annonce chyba: " + str(e)
-
-# 3. HYPERINZERCE.CZ
-def stahni_hyperinzerce():
-    vysledky = []
-    try:
-        resp = requests.get("https://hyperinzerce.cz", params={"typ": "prodej", "inzerent": "soukromy"}, headers=HEADERS, timeout=10)
+        resp = requests.get(urls[kat], headers=HEADERS, timeout=10)
         soup = BeautifulSoup(resp.text, 'html.parser')
-        for item in soup.find_all('div', class_='inzerat')[:40]:
-            nadpis_tag = item.find('h2')
-            if not nadpis_tag or not nadpis_tag.find('a'):
-                continue
-            nadpis = nadpis_tag.text.strip()
-            odkaz = nadpis_tag.find('a')['href']
-            if not odkaz.startswith("http"):
-                odkaz = "https://hyperinzerce.cz" + odkaz
-            popis = item.text.strip()
-            if not je_v_okoli(popis) or je_realitka(popis):
-                continue
-            tel, em = najdi_kontakty(popis)
-            vysledky.append({
-                "zdroj": "Hyperinzerce.cz",
-                "nadpis": nadpis,
-                "cena": "Viz detail",
-                "lokalita": "Okolí Strakonic",
-                "popis": popis[:350] + "...",
-                "odkaz": odkaz,
-                "telefony": tel,
-                "emaily": em
-            })
-        return vysledky, "Hyperinzerce OK (nalezeno " + str(len(vysledky)) + " v okolí)"
-    except Exception as e:
-        return [], "Hyperinzerce chyba: " + str(e)
+        for odkaz_tag in soup.find_all('a', href=True):
+            href = odkaz_tag['href']
+            text = odkaz_tag.text.strip()
 
-def zobraz_kartu(item):
-    with st.container(border=True):
-        st.caption("🌐 Zdroj: **" + item['zdroj'] + "** | 📍 " + item['lokalita'])
-        st.subheader(item["nadpis"])
-        st.markdown("**Cena:** " + item['cena'])
-        for tel in item["telefony"]:
-            st.markdown("📞 **Telefon:** [" + tel + "](tel:" + tel.replace(" ", "") + ")")
-        if not item["telefony"]:
-            st.markdown("📞 *Telefon je skrytý pod tlačítkem v původním inzerátu*")
-        for em in item["emaily"]:
-            st.markdown("✉️ **E-mail:** [" + em + "](mailto:" + em + ")")
-        with st.expander("Zobrazit popis inzerátu"):
-            st.write(item["popis"])
-        st.link_button("Otevřít inzerát na " + item['zdroj'], item["odkaz"], use_container_width=True)
-
-def spustit_vyhledavani():
-    vsechny_vysledky = []
-    logy = []
-    st.info("⏳ Prohledávám inzerci v okruhu 40 km od Strakonic...")
-    if "Vyhledávač inzerce (Bazoš, SBazar, Bezrealitky)" in zdroje:
-        res_v, stav_v = stahni_pres_vyhledavac(kategorie)
-        vsechny_vysledky.extend(res_v)
-        logy.append(stav_v)
-    if "Annonce.cz (Jihočeský + Plzeňský)" in zdroje:
-        res_a, stav_a = stahni_annonce(kategorie)
-        vsechny_vysledky.extend(res_a)
-        logy.append(stav_a)
-    if "Hyperinzerce.cz" in zdroje:
-        res_h, stav_h = stahni_hyperinzerce()
-        vsechny_vysledky.extend(res_h)
-        logy.append(stav_h)
-
-    st.markdown("### 📊 Výsledek připojení k portálům:")
-    st.write("\n".join(["• " + x for x in logy]))
-
-    if not vsechny_vysledky:
-        st.warning("Nebyly nalezeny žádné soukromé inzeráty odpovídající filtru.")
-        return
-
-    st.success("Nalezeno celkem " + str(len(vsechny_vysledky)) + " soukromých nabídek!")
-    list(map(zobraz_kartu, vsechny_vysledky))
-
-if st.button("🔍 Prohledat všechny portály", use_container_width=True, type="primary"):
-    spustit_vyhledavani()
-
-st.divider()
-st.subheader("🔗 Přímé odkazy s přednastaveným filtrem (Strakonice + 40 km)")
-c1, c2 = st.columns(2)
-c1.link_button("Bazoš.cz (Strakonicko)", "https://bazos.cz", use_container_width=True)
-c1.link_button("Bezrealitky.cz (Strakonice)", "https://bezrealitky.cz", use_container_width=True)
-c2.link_button("Annonce.cz (Soukromé)", "https://annonce.cz", use_container_width=True)
-c2.link_button("SBazar.cz (Strakonice)", "https://sbazar.cz", use_container_width=True)
