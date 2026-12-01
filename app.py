@@ -238,10 +238,16 @@ def stahni_annonce(kat):
         "Domy": "https://annonce.cz",
         "Pozemky": "https://annonce.cz"
     }
-    try:
-        resp = requests.get(urls[kat], headers=HEADERS, timeout=10)
-        soup = BeautifulSoup(resp.text, 'html.parser')
-        for odkaz_tag in soup.find_all('a', href=True):
-            href = odkaz_tag['href']
-            text = odkaz_tag.text.strip()
+        st.markdown("### 📊 Výsledek připojení k portálům:")
+    st.write("\n".join(["• " + x for x in logy]))
+
+    if not vsechny_vysledky:
+        st.warning("Nebyly nalezeny žádné soukromé inzeráty odpovídající filtru.")
+        return
+
+    st.success("Nalezeno celkem " + str(len(vsechny_vysledky)) + " nabídek od přímých majitelů!")
+    list(map(zobraz_kartu, vsechny_vysledky))
+
+if st.button("🔍 Prohledat všechny portály", use_container_width=True, type="primary"):
+    spustit_vyhledavani()
 
