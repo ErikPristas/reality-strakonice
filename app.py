@@ -22,16 +22,16 @@ zdroje = st.multiselect(
 )
 
 ZAKAZANA_SLOVA = [
-    r"\brk\b", r"\brealitní\b", r"\brealitka\b", r"\bmakléř\b", r"\bprovize\b", 
-    r"\bzprostředkování\b", r"\bexkluzivně\b", r"re/max", r"remax", r"century 21", 
+    r"\brk\b", r"\brealitní\b", r"\brealitka\b", r"\bmakléř\b", r"\bprovize\b",
+    r"\bzprostředkování\b", r"\bexkluzivně\b", r"re/max", r"remax", r"century 21",
     r"m&m", r"\bsting\b", r"\bbidli\b", r"fincentrum", r"next reality", r"dumrealit"
 ]
 
 OKOLI_STRAKONIC = [
-    "strakonice", "volyně", "blatná", "vodňany", "horažďovice", "bavorov", 
-    "sedlice", "radomyšl", "katovice", "štěkeň", "čestice", "vacov", 
-    "stachy", "vimperk", "písek", "protivín", "mirotice", "čimelice", 
-    "lhenice", "netolice", "prachatice", "vlachovo březí", "husinec", 
+    "strakonice", "volyně", "blatná", "vodňany", "horažďovice", "bavorov",
+    "sedlice", "radomyšl", "katovice", "štěkeň", "čestice", "vacov",
+    "stachy", "vimperk", "písek", "protivín", "mirotice", "čimelice",
+    "lhenice", "netolice", "prachatice", "vlachovo březí", "husinec",
     "sušice", "klatovy", "nepomuk", "kasejovice", "březnice", "rožmitál", "jihočeský"
 ]
 
@@ -55,7 +55,6 @@ def najdi_kontakty(text):
     emaily = list(set(emaily))
     return telefony, emaily
 
-# 1. SCRAPER: BAZOŠ.CZ (Bezpečné parametry dotazu)
 def stahni_bazos(kat, cena_do):
     vysledky = []
     base_url = "https://bazos.cz"
@@ -69,31 +68,24 @@ def stahni_bazos(kat, cena_do):
         resp = requests.get(base_url, params=parametry, headers=HEADERS, timeout=12)
         if resp.status_code != 200:
             return [], "Bazoš RSS chyba kód: " + str(resp.status_code)
-            
         root = ET.fromstring(resp.content)
         polozky = root.findall('.//item')
-        
         if not polozky:
             return [], "Bazoš RSS vrátil 0 položek"
-
         for item in polozky[:30]:
             nadpis = item.find('title').text if item.find('title') is not None else ""
             odkaz = item.find('link').text if item.find('link') is not None else ""
             popis = item.find('description').text if item.find('description') is not None else ""
-            
             if kat == "Byty" and "/byt/" not in odkaz and "byt" not in nadpis.lower():
                 continue
             if kat == "Domy" and "/dum/" not in odkaz and "dům" not in nadpis.lower() and "dum" not in nadpis.lower():
                 continue
             if kat == "Pozemky" and "/pozemek/" not in odkaz and "pozemek" not in nadpis.lower():
                 continue
-            
             if "pronajmu" in odkaz or "pronájem" in nadpis.lower() or "koupím" in nadpis.lower():
                 continue
-
             if je_realitka(nadpis + " " + popis):
                 continue
-            
             tel, em = najdi_kontakty(popis)
             vysledky.append({
                 "zdroj": "Bazoš.cz",
@@ -109,7 +101,6 @@ def stahni_bazos(kat, cena_do):
     except Exception as e:
         return [], "Bazoš chyba: " + str(e)
 
-# 2. SCRAPER: SBAZAR.CZ (Bezpečné parametry dotazu)
 def stahni_sbazar(cena_do):
     vysledky = []
     api_url = "https://sbazar.cz"
@@ -129,14 +120,12 @@ def stahni_sbazar(cena_do):
                 popis = item.get("description", "")
                 if je_realitka(nazev + " " + popis):
                     continue
-                
                 cena_val = item.get("price", 0)
                 cena_str = str(cena_val) + " Kč" if cena_val else "Dohodou"
                 seo_name = item.get("seo_name", "")
                 item_id = str(item.get("id", ""))
                 odkaz = "https://sbazar.cz" + item_id + "-" + seo_name
                 lokalita = item.get("locality", {}).get("municipality", "Strakonicko")
-                
                 tel, em = najdi_kontakty(popis)
                 vysledky.append({
                     "zdroj": "SBazar.cz",
@@ -153,7 +142,6 @@ def stahni_sbazar(cena_do):
     except Exception as e:
         return [], "SBazar chyba: " + str(e)
 
-# 3. SCRAPER: ANNONCE.CZ (Bezpečné parametry dotazu)
 def stahni_annonce(kat):
     vysledky = []
     urls = {
@@ -177,14 +165,11 @@ def stahni_annonce(kat):
             nadpis = nadpis_tag.text.strip()
             odkaz = "https://annonce.cz" + nadpis_tag.find('a')['href']
             text_boxu = box.text.strip()
-            
             if not je_v_okoli(text_boxu) or je_realitka(text_boxu):
                 continue
-            
             cena_tag = box.find('strong', class_='price')
             cena = cena_tag.text.strip() if cena_tag else "Neuvedena"
             tel, em = najdi_kontakty(text_boxu)
-            
             vysledky.append({
                 "zdroj": "Annonce.cz",
                 "nadpis": nadpis,
@@ -199,7 +184,6 @@ def stahni_annonce(kat):
     except Exception as e:
         return [], "Annonce chyba: " + str(e)
 
-# 4. SCRAPER: HYPERINZERCE.CZ
 def stahni_hyperinzerce():
     vysledky = []
     url = "https://hyperinzerce.cz"
@@ -220,7 +204,6 @@ def stahni_hyperinzerce():
             if not odkaz.startswith("http"):
                 odkaz = "https://hyperinzerce.cz" + odkaz
             popis = item.text.strip()
-            
             if not je_v_okoli(popis) or je_realitka(popis):
                 continue
             tel, em = najdi_kontakty(popis)
@@ -238,18 +221,30 @@ def stahni_hyperinzerce():
     except Exception as e:
         return [], "Hyperinzerce chyba: " + str(e)
 
-# Tlačítko pro spuštění vyhledávání
 if st.button("🔍 Prohledat všechny portály", use_container_width=True, type="primary"):
     vsechny_vysledky = []
     logy = []
     st.info("⏳ Spouštím vyhledávání, prosím vyčkejte...")
-    try:
-        if "Bazoš.cz" in zdroje:
-            res, stav = stahni_bazos(kategorie, max_cena)
-            vsechny_vysledky.extend(res)
-            logy.append(stav)
-        if "SBazar.cz" in zdroje:
-            res, stav = stahni_sbazar(max_cena)
-            vsechny_vysledky.extend(res)
-            logy.append(stav)
-        if "Annonce.cz" in zdroje:
+
+    if "Bazoš.cz" in zdroje:
+        res_b, stav_b = stahni_bazos(kategorie, max_cena)
+        vsechny_vysledky.extend(res_b)
+        logy.append(stav_b)
+
+    if "SBazar.cz" in zdroje:
+        res_s, stav_s = stahni_sbazar(max_cena)
+        vsechny_vysledky.extend(res_s)
+        logy.append(stav_s)
+
+    if "Annonce.cz" in zdroje:
+        res_a, stav_a = stahni_annonce(kategorie)
+        vsechny_vysledky.extend(res_a)
+        logy.append(stav_a)
+
+    if "Hyperinzerce.cz" in zdroje:
+        res_h, stav_h = stahni_hyperinzerce()
+        vsechny_vysledky.extend(res_h)
+        logy.append(stav_h)
+
+    st.markdown("### 📊 Výsledek připojení k portálům:")
+    for l in logy:
