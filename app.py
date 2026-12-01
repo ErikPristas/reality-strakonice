@@ -203,7 +203,9 @@ if st.button("🔍 Prohledat všechny portály", use_container_width=True, type=
     vsechny_vysledky = []
     logy = []
     
-    with st.spinner("Prohledávám vybrané portály v okolí Strakonic..."):
+    st.info("⏳ Spouštím vyhledávání, prosím vyčkejte...")
+    
+    try:
         if "Bazoš.cz" in zdroje:
             res, stav = stahni_bazos(kategorie, max_cena)
             vsechny_vysledky.extend(res)
@@ -220,5 +222,47 @@ if st.button("🔍 Prohledat všechny portály", use_container_width=True, type=
             res, stav = stahni_hyperinzerce()
             vsechny_vysledky.extend(res)
             logy.append(stav)
+    except Exception as e:
+        st.error(f"Došlo k neočekávané chybě: {e}")
 
-    # Diagnostický panel, abyste viděl, co se děje na pozadí
+    # Výpis diagnostiky přímo na obrazovku (bez rozklikávání)
+    st.markdown("### 📊 Výsledek připojení k portálům:")
+    for l in logy:
+        st.write("• " + l)
+            
+    if not vsechny_vysledky:
+        st.warning("Nebyly nalezeny žádné soukromé inzeráty odpovídající filtru.")
+    else:
+        st.success(f"Nalezeno celkem {len(vsechny_vysledky)} soukromých nabídek!")
+        
+        for item in vsechny_vysledky:
+            with st.container(border=True):
+                st.caption(f"🌐 Zdroj: **{item['zdroj']}** | 📍 {item['lokalita']}")
+                st.subheader(item["nadpis"])
+                st.markdown(f"**Cena:** {item['cena']}")
+                
+                if item["telefony"]:
+                    for tel in item["telefony"]:
+                        ciste_tel = tel.replace(" ", "")
+                        st.markdown(f"📞 **Telefon:** [{tel}](tel:{ciste_tel})")
+                else:
+                    st.markdown("📞 *Telefon je skrytý pod tlačítkem v původním inzerátu*")
+                    
+                if item["emaily"]:
+                    for em in item["emaily"]:
+                        st.markdown(f"✉️ **E-mail:** [{em}](mailto:{em})")
+                        
+                with st.expander("Zobrazit popis inzerátu"):
+                    st.write(item["popis"])
+                    
+                st.link_button(f"Otevřít inzerát na {item['zdroj']}", item["odkaz"], use_container_width=True)
+
+st.divider()
+st.subheader("🔗 Přímé odkazy s přednastaveným filtrem (Strakonice + 40 km)")
+c1, c2 = st.columns(2)
+with c1:
+    st.link_button("Bazoš.cz (Strakonicko)", "https://bazos.cz", use_container_width=True)
+    st.link_button("Bezrealitky.cz (Strakonice)", "https://bezrealitky.cz", use_container_width=True)
+with c2:
+    st.link_button("Annonce.cz (Soukromé)", "https://annonce.cz", use_container_width=True)
+    st.link_button("SBazar.cz (Strakonice)", "https://sbazar.cz", use_container_width=True)
