@@ -223,3 +223,16 @@ def spustit_vyhledavani():
         st.warning("Nebyly nalezeny žádné soukromé inzeráty odpovídající filtru.")
         return
 
+    st.success("Nalezeno celkem " + str(len(vsechny_vysledky)) + " soukromých nabídek!")
+    list(map(zobraz_kartu, vsechny_vysledky))
+
+if st.button("🔍 Prohledat všechny portály", use_container_width=True, type="primary"):
+    spustit_vyhledavani()
+
+st.divider()
+st.subheader("🔗 Přímé odkazy s přednastaveným filtrem (Strakonice + 40 km)")
+c1, c2 = st.columns(2)
+c1.link_button("Bazoš.cz (Strakonicko)", "https://bazos.cz", use_container_width=True)
+c1.link_button("Bezrealitky.cz (Strakonice)", "https://bezrealitky.cz", use_container_width=True)
+c2.link_button("Annonce.cz (Soukromé)", "https://annonce.cz", use_container_width=True)
+c2.link_button("SBazar.cz (Strakonice)", "https://sbazar.cz", use_container_width=True)
